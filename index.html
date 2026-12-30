@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Neon Drift</title>
+  <style>
+    :root { --pink:#ff3cac; --cyan:#42e8e0; --ink:#070914; }
+    * { box-sizing:border-box; }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#050713; font-family:Inter,system-ui,-apple-system,sans-serif; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+    #hud { position:absolute; inset:0; pointer-events:none; color:white; padding:18px 22px; }
+    .top { display:flex; justify-content:space-between; align-items:flex-start; }
+    .brand { font-weight:900; letter-spacing:.18em; font-size:12px; color:#9da4be; }
+    .brand b { color:var(--cyan); }
+    .stats { display:flex; gap:10px; }
+    .stat { min-width:92px; border:1px solid rgba(255,255,255,.09); background:rgba(8,11,28,.72); backdrop-filter:blur(8px); border-radius:12px; padding:8px 12px; box-shadow:0 8px 30px rgba(0,0,0,.25); }
+    .stat small { display:block; color:#7d849f; font-size:8px; letter-spacing:.16em; text-transform:uppercase; }
+    .stat strong { display:block; margin-top:2px; font-size:18px; }
+    #combo { position:absolute; right:22px; top:84px; text-align:right; opacity:0; transition:.18s; }
+    #combo.show { opacity:1; }
+    #combo small { display:block; color:#8c93aa; font-size:9px; letter-spacing:.18em; }
+    #combo strong { font-size:28px; color:#fff; text-shadow:0 0 18px var(--pink); }
+    #overlay { position:absolute; inset:0; display:grid; place-items:center; background:radial-gradient(circle at 50% 45%,rgba(24,35,79,.18),rgba(3,5,14,.78)); transition:.35s; }
+    #overlay.hidden { opacity:0; pointer-events:none; }
+    .card { width:min(420px,calc(100vw - 32px)); text-align:center; padding:32px 28px 26px; border:1px solid rgba(255,255,255,.1); border-radius:24px; background:rgba(7,9,26,.82); backdrop-filter:blur(16px); box-shadow:0 24px 80px rgba(0,0,0,.48), inset 0 1px rgba(255,255,255,.05); }
+    .kicker { color:var(--cyan); font-size:10px; letter-spacing:.32em; text-transform:uppercase; }
+    h1 { margin:12px 0 8px; font-size:52px; line-height:.92; letter-spacing:-.055em; }
+    h1 span { color:transparent; background:linear-gradient(135deg,#fff 15%,#82fff7 48%,#ff70c8); background-clip:text; -webkit-background-clip:text; }
+    .card p { color:#9da5bd; margin:12px auto 22px; max-width:330px; line-height:1.6; font-size:13px; }
+    button { pointer-events:auto; border:0; cursor:pointer; color:#090b16; background:linear-gradient(135deg,var(--cyan),#a4fff7); font-weight:900; font-size:12px; letter-spacing:.12em; border-radius:12px; padding:15px 22px; box-shadow:0 10px 30px rgba(66,232,224,.23); }
+    button:active { transform:scale(.97); }
+    .keys { display:flex; justify-content:center; gap:7px; margin-top:18px; color:#747d99; font-size:9px; text-transform:uppercase; letter-spacing:.12em; }
+    .keys i { font-style:normal; color:#cdd2e5; border:1px solid rgba(255,255,255,.13); border-radius:5px; padding:5px 7px; background:#12162b; }
+    #touch { display:none; position:absolute; inset:0; pointer-events:none; }
+    .pad { position:absolute; bottom:26px; width:68px; height:68px; border-radius:50%; border:1px solid rgba(255,255,255,.12); background:rgba(12,16,38,.42); backdrop-filter:blur(5px); pointer-events:auto; display:grid; place-items:center; color:rgba(255,255,255,.55); font-size:20px; }
+    #left { left:24px } #right { right:24px }
+    @media (max-width:700px),(pointer:coarse) { #touch { display:block } .brand { display:none } #hud { padding:12px } .stat { min-width:72px; padding:7px 9px } #combo { top:70px; right:12px } .keys { display:none } h1 { font-size:44px } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="top"><div class="brand"><b>●</b> NEON / DRIFT</div><div class="stats"><div class="stat"><small>Score</small><strong id="score">0</strong></div><div class="stat"><small>Shield</small><strong id="lives">3</strong></div></div></div>
+    <div id="combo"><small>COMBO</small><strong id="comboValue">x2</strong></div>
+  </div>
+  <div id="overlay">
+    <div class="card"><div class="kicker">Pulse survival</div><h1><span>NEON</span><br>DRIFT</h1><p id="desc">Dodge the void shards and collect cyan cores. Survive as long as you can.</p><button id="start">START RUN</button><div class="keys"><i>A</i><i>D</i> or <i>←</i><i>→</i><span>to move</span></div></div>
+  </div>
+  <div id="touch"><div id="left" class="pad">‹</div><div id="right" class="pad">›</div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr,playing=false,paused=false,score=0,lives=3,combo=1,comboTimer=0,last=0,spawn=0,stars=[],shards=[],cores=[],particles=[],player;
+const keys={left:false,right:false};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);stars=Array.from({length:Math.floor(W*H/9000)},()=>({x:Math.random()*W,y:Math.random()*H,z:Math.random(),s:Math.random()*1.3+.2}));}
+addEventListener('resize',resize);resize();
+function reset(){score=0;lives=3;combo=1;comboTimer=0;spawn=0;shards=[];cores=[];particles=[];player={x:W/2,y:H*.78,r:11,vx:0,inv:0};updateHUD();}
+function updateHUD(){document.getElementById('score').textContent=score.toLocaleString();document.getElementById('lives').textContent='● '.repeat(lives).trim();document.getElementById('comboValue').textContent='x'+combo;document.getElementById('combo').classList.toggle('show',combo>1);}
+function start(){reset();playing=true;document.getElementById('overlay').classList.add('hidden');last=performance.now();requestAnimationFrame(loop);}
+document.getElementById('start').addEventListener('click',start);
+addEventListener('keydown',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=true;if(['ArrowRight','d','D'].includes(e.key))keys.right=true;if(e.key===' '&&!playing)start();});
+addEventListener('keyup',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=false;if(['ArrowRight','d','D'].includes(e.key))keys.right=false;});
+function bindPad(id,key){const el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventEvent?.();e.preventDefault();keys[key]=true;el.setPointerCapture(e.pointerId)});el.addEventListener('pointerup',()=>keys[key]=false);el.addEventListener('pointercancel',()=>keys[key]=false);}
+bindPad('left','left');bindPad('right','right');
+function burst(x,y,c,n=12){for(let i=0;i<n;i++){let a=Math.random()*Math.PI*2,s=Math.random()*180+40;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,c,r:Math.random()*2+1});}}
+function end(){playing=false;document.getElementById('desc').textContent='Run score: '+score.toLocaleString()+' — '+(score>2000?'Cosmic runner!':score>700?'Sharp reflexes!':'The void wants another round.');document.querySelector('.kicker').textContent='Run ended';document.querySelector('button').textContent='FLY AGAIN';document.getElementById('overlay').classList.remove('hidden');}
+function loop(t){if(!playing)return;let dt=Math.min((t-last)/1000,.032);last=t;update(dt,t/1000);draw(t/1000);requestAnimationFrame(loop)}
+function update(dt,time){
+  const target=(keys.left?-1:0)+(keys.right?1:0);player.vx+=(target*700-player.vx)*Math.min(1,dt*12);player.x+=player.vx*dt;player.x=Math.max(22,Math.min(W-22,player.x));player.inv=Math.max(0,player.inv-dt);
+  spawn-=dt;if(spawn<=0){spawn=Math.max(.19,.65-score/18000)*(0.75+Math.random*.5);const side=Math.random();if(side<.72){const r=12+Math.random()*17;shards.push({x:Math.random*(W-r*2)+r,y:-30,r,vx:(Math.random-.5)*80,vy:170+Math.random*150+score*.018,rot:Math.random()*6});}else{cores.push({x:Math.random*(W-30)+15,y:-20,r:8,vy:150+Math.random*80,phase:Math.random()*6});}}
+  for(let i=shards.length-1;i>=0;i--){let s=shards[i];s.y+=s.vy*dt;s.x+=s.vx*dt;s.rot+=dt*2;if(s.y>H+40||s.x<-40||s.x>W+40)shards.splice(i,1);else if(player.inv<=0&&Math.hypot(s.x-player.x,s.y-player.y)<s.r+player.r){shards.splice(i,1);lives--;player.inv=1.2;combo=1;burst(player.x,player.y,'#ff4f9a',18);updateHUD();if(lives<=0){end();return}}}
+  for(let i=cores.length-1;i>=0;i--){let c=cores[i];c.y+=c.vy*dt;c.phase+=dt*4;if(c.y>H+30)cores.splice(i,1);else if(Math.hypot(c.x-player.x,c.y-player.y)<c.r+player.r+5){cores.splice(i,1);combo=Math.min(8,combo+1);comboTimer=2;score+=100*combo;burst(c.x,c.y,'#42e8e0',16);updateHUD();}}
+  if(comboTimer>0){comboTimer-=dt;if(comboTimer<=0&&combo>1){combo=1;updateHUD();}}score+=dt*10*(1+combo*.12);updateHUD();
+  for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.life-=dt*1.8;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.98;p.vy*=.98;if(p.life<=0)particles.splice(i,1);} 
+}
+function draw(time){ctx.clearRect(0,0,W,H);let g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#080a1a');g.addColorStop(.55,'#090c20');g.addColorStop(1,'#12091d');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(99,120,180,.07)';ctx.lineWidth=1;for(let x=-W;x<W*2;x+=52){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x-W*.25,H);ctx.stroke()}for(let y=0;y<H;y+=52){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+  stars.forEach(s=>{s.y+=(.12+s.z*.35);if(s.y>H)s.y=0;ctx.fillStyle=`rgba(180,210,255,${.15+s.z*.5})`;ctx.fillRect(s.x,s.y,s.s,s.s)});
+  ctx.save();ctx.globalCompositeOperation='lighter';cores.forEach(c=>{let pulse=1+Math.sin(c.phase)*.14;ctx.shadowBlur=22;ctx.shadowColor='#42e8e0';ctx.fillStyle='#42e8e0';ctx.beginPath();ctx.arc(c.x,c.y,c.r*pulse,0,Math.PI*2);ctx.fill();ctx.fillStyle='#dffffd';ctx.beginPath();ctx.arc(c.x,c.y,c.r*.38,0,Math.PI*2);ctx.fill()});
+  shards.forEach(s=>{ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.rot);ctx.shadowBlur=15;ctx.shadowColor='#a144ff';ctx.fillStyle='#20113e';ctx.strokeStyle='#b568ff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-s.r);ctx.lineTo(s.r*.78,s.r*.55);ctx.lineTo(0,s.r*.85);ctx.lineTo(-s.r*.78,s.r*.55);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore()});
+  particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1});ctx.restore();
+  if(playing){ctx.save();ctx.translate(player.x,player.y);if(player.inv>0&&Math.floor(player.inv*12)%2===0)ctx.globalAlpha=.35;ctx.shadowBlur=28;ctx.shadowColor='#ff3cac';ctx.fillStyle='#ff65be';ctx.beginPath();ctx.moveTo(0,-16);ctx.lineTo(13,12);ctx.lineTo(0,7);ctx.lineTo(-13,12);ctx.closePath();ctx.fill();ctx.shadowColor='#42e8e0';ctx.fillStyle='#42e8e0';ctx.beginPath();ctx.moveTo(0,7);ctx.lineTo(6,18);ctx.lineTo(-6,18);ctx.closePath();ctx.fill();ctx.restore();}
+}
+draw(0);
+</script>
+</body>
+</html>
